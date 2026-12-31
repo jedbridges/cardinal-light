@@ -1,8 +1,8 @@
 [tool]
 id = "com.ascender.cardinal"
 label = "Cardinal"
-versionCode = 3
-versionName = "1.2.0"
+versionCode = 4
+versionName = "1.2.1"
 # Cardinal requests nothing. Every verse ships in assets/bible, so there is no
 # network call anywhere in the tool.
 #
@@ -15,6 +15,8 @@ capabilities = []
 orientation = "portrait"
 # The real device. This is what ships: an APK built with the emulator value
 # cannot bind to LightOS on an LP3, so it would install and then do nothing.
-# Swap the two lines below to test in the emulator, and swap them back.
+# To test in the emulator, use the commented line instead and build with
+# -DlightSdk.allowAltServerPackage=true. Light's build server accepts only
+# com.lightos.
 serverPackage = "com.lightos"
 # serverPackage = "com.thelightphone.sdk.emulator"

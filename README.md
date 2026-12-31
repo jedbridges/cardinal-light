@@ -38,39 +38,35 @@ and there is no network path here to stream one.
 
 ## Installing
 
-Most likely you can't yet, and that is not a problem with this repo. Three
-things stand between the APK below and a working tool on a phone.
+Light now runs a [Tool Library](https://www.thelightphone.com/blog/tool-library):
+Light builds and signs each tool on its own servers from a public commit,
+reviews it, and offers it through the dashboard. This repo is laid out for that
+build (`tool/`, against the current Light SDK), and Cardinal is on its way
+through that review. Once it is listed, the Tool Library is the way to install
+it.
+
+Until then, sideloading is the only route, and two things are worth knowing.
 
 **There is no browser on a Light Phone III.** Nothing gets downloaded on the
 device. You download on a computer and push it over USB.
 
-**Shipping LightOS builds may not run SDK tools at all.** As of Light's own
-README, the builds in the wild are "not yet ready to play nice" with tools built
-against this SDK. That notice still stands. Whether Cardinal launches on current
-firmware is untested.
-
-**These builds are not signed by Light.** They carry the SDK's `lightsdk-dev`
+**The builds here are not signed by Light.** They carry the SDK's `lightsdk-dev`
 key, which is public and shared by every fork of the scaffold. It is the SDK's
-development key, not Light's, and not one only I hold. LightOS is designed to
-refuse tools Light did not sign unless the owner opts the phone into running
-anything and accepts the warning that comes with it.
-
-Real distribution is meant to work differently: Light builds and signs a tool
-themselves from a public commit, and the phone offers a choice between
-Light-approved tools, any SDK-built tool, or anything at all. That build service
-does not exist yet. When it does, this repo is what it would build from.
+development key, not Light's, and not one only I hold. LightOS refuses tools
+Light did not sign unless the owner acknowledges the privacy and performance
+risks that come with running one.
 
 If you do have a device and are comfortable with ADB, the APK is on
 [Releases](https://github.com/jedbridges/cardinal-light/releases):
 
 ```bash
-adb install cardinal-1.2.0.apk
+adb install cardinal-1.2.1.apk
 ```
 
 Released builds target LightOS on real hardware (`serverPackage = "com.lightos"`
-in `cardinal/lighttool.toml`). To run in the emulator instead, swap that line for
-the emulator package and build your own; an APK built for one will install and do
-nothing on the other.
+in `tool/lighttool.toml`). To run in the emulator instead, switch that line to
+the emulator package and build with `-DlightSdk.allowAltServerPackage=true`; an
+APK built for one will install and do nothing on the other.
 
 If you try this on a real LP3, I would genuinely like to know what happened.
 Open an issue either way.
@@ -81,13 +77,13 @@ You need Android Studio (for its bundled JDK and the Android SDK). From the
 repo root:
 
 ```bash
-JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew :cardinal:assembleDebug
+JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew :tool:assembleDebug
 ```
 
 Tests are plain JVM tests and take a couple of seconds:
 
 ```bash
-JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew :cardinal:testDebugUnitTest
+JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew :tool:testDebugUnitTest
 ```
 
 To run it, you want an Android emulator with the LightOS emulator installed as
@@ -109,7 +105,7 @@ restrictions, is preserved at [docs/LIGHT_SDK_README.md](docs/LIGHT_SDK_README.m
 
 ## The corpus
 
-`cardinal/src/main/assets/bible` holds 198 files: 66 books times 3
+`tool/src/main/assets/bible` holds 198 files: 66 books times 3
 translations, about 16 MB. They are checked in so the tool builds offline and
 so Light's build server, which only fetches your git commit, has everything it
 needs.
@@ -123,7 +119,7 @@ python3 scripts/build_bible_assets.py
 
 ## Shape of the code
 
-Everything lives in `cardinal/`.
+Everything lives in `tool/`.
 
 | Path | What |
 | --- | --- |
@@ -142,7 +138,7 @@ Everything lives in `cardinal/`.
 `:sdk:ui` includes `LightQrCodeScanner`, which brings in ML Kit's barcode
 model. `libbarhopper_v3.so` is **19.3 MB of a 29 MB release APK** (two thirds
 of the download), shipped for four ABIs on a phone that is arm64 only. Cardinal
-never scans anything, so `cardinal/build.gradle.kts` excludes it and the
+never scans anything, so `tool/build.gradle.kts` excludes it and the
 release APK is 8.5 MB.
 
 Every screen was exercised on a debug build and on a minified release build
@@ -181,7 +177,7 @@ text for the eye.
 
 ### About permissions
 
-`cardinal/lighttool.toml` declares no permissions. The packaged APK still ends
+`tool/lighttool.toml` declares no permissions. The packaged APK still ends
 up with `INTERNET`, `CAMERA` and a few others, because those come from library
 manifests inside `:sdk:client` and `:sdk:ui` (the QR scanner, media3, DataStore,
 Ktor) and merge in whether a tool uses them or not. Cardinal instantiates no

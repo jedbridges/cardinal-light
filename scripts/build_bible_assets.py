@@ -2,7 +2,7 @@
 """
 Regenerate the bundled Bible assets from public-domain sources.
 
-The 198 files under cardinal/src/main/assets/bible are checked in so the tool
+The 198 files under tool/src/main/assets/bible are checked in so the tool
 builds offline and so Light's build server, which only fetches your git commit,
 has everything it needs. This script is what makes those files auditable rather
 than an opaque 16 MB blob: run it and you should get the same bytes back.
@@ -16,7 +16,7 @@ Usage, from the repo root:
     python3 scripts/build_bible_assets.py            # all three
     python3 scripts/build_bible_assets.py WEB        # just one
 
-Output: cardinal/src/main/assets/bible/{CODE}_{id}_{Book_Name}.json
+Output: tool/src/main/assets/bible/{CODE}_{id}_{Book_Name}.json
 Format: [{"bookId": N, "chapter": N, "verse": N, "text": "..."}, ...]
 
 Adapted from the iOS repo's scripts/download_pd_bible.py. The HTML stripping
