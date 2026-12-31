@@ -19,9 +19,22 @@ class LightAudioServiceTest {
 class DetachedSessionStateTest {
     @Test
     fun usageCompatibilityAcceptsFreshAndSameUsageOnly() {
-        assertTrue(isDetachedUsageCompatible(activeUsage = null, LightAudioUsage.Alarm))
-        assertTrue(isDetachedUsageCompatible(LightAudioUsage.Music, LightAudioUsage.Music))
-        assertFalse(isDetachedUsageCompatible(LightAudioUsage.Music, LightAudioUsage.Alarm))
+        assertTrue(isDetachedSpecCompatible(null, LightPlayerSpec(usage = LightAudioUsage.Alarm)))
+        assertTrue(isDetachedSpecCompatible(LightPlayerSpec(), LightPlayerSpec()))
+        assertFalse(isDetachedSpecCompatible(LightPlayerSpec(), LightPlayerSpec(usage = LightAudioUsage.Alarm)))
+    }
+
+    @Test
+    fun reconnectMustKeepTheDetachedSessionsStreamDisplaySetting() {
+        val defaults = LightPlayerSpec(playback = LightAudioPlayback.Detached)
+        val icy = defaults.copy(streamDisplay = LightStreamDisplay.IcyTitle)
+        val state = DetachedSessionState()
+
+        assertEquals(LightStreamDisplay.Off, defaults.streamDisplay)
+        assertTrue(isDetachedSpecCompatible(state.activeSpec(), icy))
+        state.adoptSpec(icy)
+        assertTrue(isDetachedSpecCompatible(state.activeSpec(), icy.copy()))
+        assertFalse(isDetachedSpecCompatible(state.activeSpec(), defaults))
     }
 
     @Test
@@ -66,20 +79,20 @@ class DetachedSessionStateTest {
         val state = DetachedSessionState()
 
         state.openHandle()
-        state.adoptUsage(LightAudioUsage.Alarm)
+        state.adoptSpec(LightPlayerSpec(usage = LightAudioUsage.Alarm))
         state.closeHandle()
 
         assertFalse(state.isHandleOpen())
-        assertEquals(LightAudioUsage.Alarm, state.activeUsage())
+        assertEquals(LightAudioUsage.Alarm, state.activeSpec()?.usage)
     }
 
     @Test
     fun clearingTheSessionLetsTheNextHandleStartFresh() {
         val state = DetachedSessionState()
 
-        state.adoptUsage(LightAudioUsage.Alarm)
+        state.adoptSpec(LightPlayerSpec(usage = LightAudioUsage.Alarm))
         state.clearSession()
 
-        assertNull(state.activeUsage())
+        assertNull(state.activeSpec())
     }
 }
