@@ -29,6 +29,7 @@ out/
 bin/
 !**/src/main/**/bin/
 !**/src/test/**/bin/
+!/builder/bin/
 
 ### NetBeans ###
 /nbproject/private/
@@ -53,3 +54,6 @@ __pycache__/
 ### Local design tooling (not part of the tool) ###
 .github/skills/
 .impeccable.md
+
+### Signing keys ###
+/signer/keys/

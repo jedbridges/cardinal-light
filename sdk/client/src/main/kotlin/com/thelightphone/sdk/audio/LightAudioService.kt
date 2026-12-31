@@ -1,9 +1,13 @@
 package com.thelightphone.sdk.audio
 
 import android.app.Application
+import android.app.PendingIntent
+import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import androidx.annotation.OptIn
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -20,10 +24,13 @@ import androidx.media3.session.MediaSessionService
  * stopped by itself once playback is paused and no tool holds a handle — see
  * [shouldStartIdleStop].
  */
+@OptIn(UnstableApi::class)
 internal class LightAudioService : MediaSessionService() {
 
-    private lateinit var player: ExoPlayer
+    private lateinit var player: Player
     private lateinit var session: MediaSession
+    private lateinit var usage: LightAudioUsage
+    private var streamMetadata: LightStreamMetadata? = null
     private val idleHandler = Handler(Looper.getMainLooper())
     private val idleStop = Runnable { stopSelf() }
 
@@ -32,18 +39,44 @@ internal class LightAudioService : MediaSessionService() {
 
         assertSharedProcess()
 
-        player = ExoPlayer.Builder(this).build().apply {
-            setAudioAttributes(LightAudioUsage.Music.toMedia3AudioAttributes(), true)
+        // Whatever the starting handle staged. Empty if the system revived the service.
+        val spec = detachedSessionState.stagedSpec()
+        usage = spec.usage
+        player = buildSdkExoPlayer(
+            context = this,
+            usage = spec.usage,
+            cache = spec.cache,
+            streamDisplay = spec.streamDisplay,
+            onUsageChanged = ::applyUsage,
+            onStreamMetadata = {
+                streamMetadata = it
+                publishSessionExtras()
+            },
+        ).apply {
             addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     refreshIdleStop()
                 }
             })
         }
-        session = MediaSession.Builder(this, player)
+        detachedSessionState.adoptSpec(spec)
+        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
+        val sessionBuilder = MediaSession.Builder(this, player)
             .setId(packageName)
             .setCallback(SessionCallback())
-            .build()
+        if (launchIntent != null) {
+            sessionBuilder.setSessionActivity(
+                PendingIntent.getActivity(
+                    this,
+                    0,
+                    launchIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+            )
+        }
+        session = sessionBuilder.build()
+        // Set after build(): builder extras never reach the platform session LightOS reads.
+        publishSessionExtras()
         detachedSessionState.setHandleChangedListener {
             idleHandler.post(::refreshIdleStop)
         }
@@ -51,6 +84,16 @@ internal class LightAudioService : MediaSessionService() {
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession = session
+
+    /**
+     * Not sticky: a service the system recreates after killing the process has
+     * no handle, no queue, and only the default spec, which would then refuse
+     * the tool's own reconnect.
+     */
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        super.onStartCommand(intent, flags, startId)
+        return START_NOT_STICKY
+    }
 
     override fun onDestroy() {
         idleHandler.removeCallbacks(idleStop)
@@ -72,16 +115,17 @@ internal class LightAudioService : MediaSessionService() {
                 val requestedUsage = controller.connectionHints.requestedUsage()
                 // newPlayer checks this synchronously. Repeat it here because the
                 // service state may change before the async controller connects.
-                if (!isDetachedUsageCompatible(detachedSessionState.activeUsage(), requestedUsage)) {
+                val requestedSpec = detachedSessionState.stagedSpec().copy(usage = requestedUsage)
+                if (!isDetachedSpecCompatible(detachedSessionState.activeSpec(), requestedSpec)) {
                     return MediaSession.ConnectionResult.reject()
                 }
-                // An empty player has no live playback to preserve, so this fresh
-                // session may take the connecting tool's requested usage.
-                if (player.mediaItemCount == 0) {
-                    adoptUsage(requestedUsage)
-                }
+                return super.onConnect(session, controller)
             }
-            return super.onConnect(session, controller)
+            // The media notification controller's commands become the platform
+            // session's actions, which is what LightOS's lock screen renders.
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailablePlayerCommands(externalPlayerCommands(usage))
+                .build()
         }
 
         // Connections are only a prompt to re-evaluate; the answer comes from
@@ -95,10 +139,28 @@ internal class LightAudioService : MediaSessionService() {
         }
     }
 
-    /** A fresh session takes the connecting handle's usage; a live one keeps its own. */
-    private fun adoptUsage(usage: LightAudioUsage) {
-        player.setAudioAttributes(usage.toMedia3AudioAttributes(), true)
-        detachedSessionState.adoptUsage(usage)
+    /**
+     * Follows the current item's usage: republishes the usage LightOS reads and
+     * the external controllers' commands, which become the platform session's
+     * actions. The tool's own controller keeps every command.
+     */
+    private fun applyUsage(next: LightAudioUsage) {
+        usage = next
+        if (!::session.isInitialized) return
+        publishSessionExtras()
+        for (controller in session.connectedControllers) {
+            if (controller.connectionHints.isToolController()) continue
+            session.setAvailableCommands(
+                controller,
+                MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS,
+                externalPlayerCommands(next),
+            )
+        }
+    }
+
+    private fun publishSessionExtras() {
+        // Media3 replaces the whole bundle. Always publish both current fields.
+        if (::session.isInitialized) session.setSessionExtras(audioSessionExtras(usage, streamMetadata))
     }
 
     private fun refreshIdleStop() {
@@ -143,4 +205,10 @@ internal class LightAudioService : MediaSessionService() {
 internal fun shouldStartIdleStop(isPlaying: Boolean, handleOpen: Boolean): Boolean =
     !isPlaying && !handleOpen
 
-internal const val IDLE_STOP_MS = 60_000L
+internal const val IDLE_STOP_MS = 15 * 60_000L
+
+@OptIn(UnstableApi::class)
+private fun externalPlayerCommands(usage: LightAudioUsage): Player.Commands =
+    MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()
+        .removeAll(*usage.hiddenExternalPlayerCommands())
+        .build()

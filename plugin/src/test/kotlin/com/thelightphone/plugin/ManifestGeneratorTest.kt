@@ -12,6 +12,7 @@ class ManifestGeneratorTest {
         capabilities: List<String> = emptyList(),
         serverPackage: String = "com.lightos",
         orientation: String? = null,
+        largeHeap: Boolean = false,
     ): String = ManifestGenerator.render(
         LightToolMetadata(
             toolId = "com.example.mytool",
@@ -22,8 +23,21 @@ class ManifestGeneratorTest {
             capabilities = capabilities,
             serverPackage = serverPackage,
             orientation = orientation,
+            largeHeap = largeHeap,
         )
     )
+
+    @Test
+    fun `cleartext-http capability sets usesCleartextTraffic on the application`() {
+        val xml = render(capabilities = listOf(LightToolPolicy.CLEARTEXT_HTTP))
+        assertTrue(xml.contains("""android:usesCleartextTraffic="true""""))
+    }
+
+    @Test
+    fun `without cleartext-http the manifest never mentions cleartext`() {
+        val xml = render(capabilities = emptyList())
+        assertFalse(xml.contains("usesCleartextTraffic"))
+    }
 
     @Test
     fun `empty permissions produces no uses-permission elements`() {
@@ -68,6 +82,50 @@ class ManifestGeneratorTest {
     }
 
     @Test
+    fun `activity handles configuration changes itself`() {
+        assertTrue(render().contains(
+            """android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|fontScale|fontWeightAdjustment|keyboard|keyboardHidden|navigation|uiMode|locale|layoutDirection""""
+        ))
+    }
+
+    @Test
+    fun `without the alerts capability no alert receiver or permissions are emitted`() {
+        val xml = render(permissions = listOf("android.permission.POST_NOTIFICATIONS"))
+
+        assertFalse(xml.contains("LightAlertReceiver"))
+        assertFalse(xml.contains("BOOT_COMPLETED"))
+        assertFalse(xml.contains("EXACT_ALARM"))
+        assertFalse(xml.contains("USE_FULL_SCREEN_INTENT"))
+    }
+
+    @Test
+    fun `alerts capability declares the alert receiver`() {
+        val xml = render(capabilities = listOf(LightToolPolicy.ALERTS))
+
+        assertTrue(xml.contains("android:name=\"com.thelightphone.sdk.LightAlertReceiver\""), xml)
+        assertTrue(xml.contains("<action android:name=\"android.intent.action.BOOT_COMPLETED\" />"))
+        assertTrue(xml.contains("<action android:name=\"android.intent.action.MY_PACKAGE_REPLACED\" />"))
+        assertTrue(xml.contains("<action android:name=\"com.thelightphone.sdk.action.FIRE_ALERT\" />"))
+        assertTrue(xml.contains("android:exported=\"false\""))
+        assertTrue(xml.contains("android:name=\"com.thelightphone.sdk.CAPABILITY_ALERTS\""))
+        // LightOS brings the tool forward, so no full-screen intent app op is needed.
+        assertFalse(xml.contains("USE_FULL_SCREEN_INTENT"))
+    }
+
+    @Test
+    fun `alerts capability generates its permissions once`() {
+        val xml = render(
+            permissions = listOf("android.permission.POST_NOTIFICATIONS"),
+            capabilities = listOf(LightToolPolicy.ALERTS),
+        )
+
+        for (perm in LightToolPolicy.CAPABILITY_IMPLIED_PERMISSIONS.getValue(LightToolPolicy.ALERTS)) {
+            val tag = "<uses-permission android:name=\"$perm\" />"
+            assertTrue(xml.split(tag).size == 2, "expected exactly one $tag; got:\n$xml")
+        }
+    }
+
+    @Test
     fun `camera permission emits a matching uses-feature`() {
         // Without this, lint trips PermissionImpliesUnsupportedChromeOsHardware.
         val xml = render(permissions = listOf("android.permission.CAMERA"))
@@ -91,6 +149,30 @@ class ManifestGeneratorTest {
             xml.contains("""<uses-feature android:name="android.hardware.nfc" android:required="false" />"""),
             "expected android.hardware.nfc uses-feature; got:\n$xml"
         )
+    }
+
+    @Test
+    fun `fine location permission also emits coarse location permission`() {
+        // CoarseFineLocation lint wants COARSE declared alongside FINE; devs
+        // shouldn't have to remember to list both themselves.
+        val xml = render(permissions = listOf("android.permission.ACCESS_FINE_LOCATION"))
+        assertTrue(xml.contains("""<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />"""))
+        assertTrue(xml.contains("""<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />"""))
+    }
+
+    @Test
+    fun `explicit fine and coarse location permissions are not duplicated`() {
+        val xml = render(permissions = listOf(
+            "android.permission.ACCESS_FINE_LOCATION",
+            "android.permission.ACCESS_COARSE_LOCATION",
+        ))
+        assertTrue(xml.split("android.permission.ACCESS_COARSE_LOCATION").size - 1 == 1)
+    }
+
+    @Test
+    fun `coarse location alone does not imply fine location`() {
+        val xml = render(permissions = listOf("android.permission.ACCESS_COARSE_LOCATION"))
+        assertFalse(xml.contains("android.permission.ACCESS_FINE_LOCATION"))
     }
 
     @Test
@@ -154,5 +236,40 @@ class ManifestGeneratorTest {
         assertFalse(xml.contains("android.permission.FOREGROUND_SERVICE"))
         assertFalse(xml.contains("foregroundServiceType"))
         assertFalse(xml.contains("CAPABILITY_DETACHED_AUDIO"))
+    }
+
+    @Test
+    fun `tool-manager-provider capability declares the LightFileProvider marker`() {
+        val xml = render(capabilities = listOf("tool-manager-provider"))
+
+        assertTrue(
+            xml.contains("""android:name="com.thelightphone.toolmanager.LightFileProvider""""),
+            "expected LightFileProvider; got:\n$xml"
+        )
+        assertTrue(xml.contains("""android:authorities="${'$'}{applicationId}.lightfileprovider""""))
+        assertTrue(
+            xml.contains("""android:name="com.thelightphone.toolmanager.TOOL_MANAGER_PROVIDER""""),
+            "expected the tool manager provider marker; got:\n$xml"
+        )
+    }
+
+    @Test
+    fun `without the capability no tool manager provider is emitted`() {
+        val xml = render()
+
+        assertFalse(xml.contains("<provider"))
+        assertFalse(xml.contains("TOOL_MANAGER_PROVIDER"))
+    }
+
+    @Test
+    fun `largeHeap opt-in sets the largeHeap attribute on the application`() {
+        val xml = render(largeHeap = true)
+        assertTrue(xml.contains("""android:largeHeap="true""""))
+    }
+
+    @Test
+    fun `without largeHeap the manifest never mentions largeHeap`() {
+        val xml = render()
+        assertFalse(xml.contains("largeHeap"))
     }
 }
